@@ -1,14 +1,16 @@
 package com.expense.android
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.lifecycleScope
@@ -16,11 +18,11 @@ import com.expense.android.databinding.ActivityMainBinding
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -45,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun signInWithEmail() {
+        clearError()
         val email = binding.emailInput.text?.toString()?.trim().orEmpty()
         val password = binding.passwordInput.text?.toString().orEmpty()
 
@@ -64,11 +67,7 @@ class MainActivity : AppCompatActivity() {
                 session.idToken = token
                 openQuickExpense()
             } catch (error: Exception) {
-                Toast.makeText(
-                    this@MainActivity,
-                    error.localizedMessage ?: "No se pudo iniciar sesion",
-                    Toast.LENGTH_LONG,
-                ).show()
+                showDebugError("Email sign-in", error)
             } finally {
                 setButtonsEnabled(true)
             }
@@ -76,41 +75,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun signInWithGoogle() {
+        clearError()
         setButtonsEnabled(false)
         lifecycleScope.launch {
             try {
                 val credential = requestGoogleCredential()
                 handleGoogleCredential(credential)
-            } catch (_: GetCredentialCancellationException) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Inicio de sesion cancelado",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            } catch (_: NoCredentialException) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "No hay cuentas de Google disponibles en el dispositivo",
-                    Toast.LENGTH_LONG,
-                ).show()
-            } catch (error: GetCredentialException) {
-                Toast.makeText(
-                    this@MainActivity,
-                    error.localizedMessage ?: "No se pudo iniciar sesion con Google",
-                    Toast.LENGTH_LONG,
-                ).show()
-            } catch (error: GoogleIdTokenParsingException) {
-                Toast.makeText(
-                    this@MainActivity,
-                    error.localizedMessage ?: "Token de Google invalido",
-                    Toast.LENGTH_LONG,
-                ).show()
             } catch (error: Exception) {
-                Toast.makeText(
-                    this@MainActivity,
-                    error.localizedMessage ?: "No se pudo iniciar sesion con Google",
-                    Toast.LENGTH_LONG,
-                ).show()
+                showDebugError("Google sign-in", error)
             } finally {
                 setButtonsEnabled(true)
             }
@@ -148,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         if (credential !is CustomCredential ||
             credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {
-            throw IllegalStateException("Tipo de credencial no soportado")
+            throw IllegalStateException("Tipo de credencial no soportado: ${credential.type}")
         }
 
         val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
@@ -161,6 +133,56 @@ class MainActivity : AppCompatActivity() {
         }
         session.idToken = token
         openQuickExpense()
+    }
+
+    private fun clearError() {
+        binding.debugErrorText.text = ""
+        binding.debugErrorText.visibility = View.GONE
+    }
+
+    private fun showDebugError(flow: String, error: Throwable) {
+        val details = buildString {
+            appendLine("Flujo: $flow")
+            appendLine("Clase: ${error::class.java.name}")
+            if (error is GetCredentialException) {
+                appendLine("Tipo: ${error.type}")
+                appendLine("ErrorMessage: ${error.errorMessage}")
+            }
+            appendLine("Message: ${error.message}")
+            error.cause?.let { cause ->
+                appendLine("Cause: ${cause::class.java.name}: ${cause.message}")
+            }
+            appendLine("Package: $packageName")
+            appendLine("WebClientId: ${getString(R.string.default_web_client_id)}")
+            append("App SHA-1: ${getAppSha1()}")
+        }
+        binding.debugErrorText.text = details
+        binding.debugErrorText.visibility = View.VISIBLE
+    }
+
+    private fun getAppSha1(): String {
+        return try {
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES,
+                )
+                info.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNATURES,
+                )
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+            val cert = signatures?.firstOrNull()?.toByteArray() ?: return "sin firma"
+            val digest = MessageDigest.getInstance("SHA-1").digest(cert)
+            digest.joinToString(":") { "%02X".format(it) }
+        } catch (e: Exception) {
+            "error leyendo SHA-1: ${e.message}"
+        }
     }
 
     private fun setButtonsEnabled(enabled: Boolean) {
