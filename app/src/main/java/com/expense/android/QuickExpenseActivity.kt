@@ -1,8 +1,12 @@
 package com.expense.android
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.expense.android.databinding.ActivityQuickExpenseBinding
 import com.google.firebase.auth.FirebaseAuth
@@ -18,8 +22,9 @@ class QuickExpenseActivity : AppCompatActivity() {
         binding = ActivityQuickExpenseBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        setTitle("Nuevo gasto")
+        title = "Nuevo gasto"
         binding.saveButton.setOnClickListener { saveExpense() }
+        binding.logoutButton.setOnClickListener { signOut() }
     }
 
     private fun saveExpense() {
@@ -32,6 +37,7 @@ class QuickExpenseActivity : AppCompatActivity() {
         }
 
         binding.saveButton.isEnabled = false
+        binding.logoutButton.isEnabled = false
         lifecycleScope.launch {
             try {
                 val user = FirebaseAuth.getInstance().currentUser
@@ -45,7 +51,7 @@ class QuickExpenseActivity : AppCompatActivity() {
                 val request = CreateExpenseRequest(
                     date = LocalDate.now().toString(),
                     amount = amount,
-                    description = description.ifBlank { "Gasto rapido" }
+                    description = description.ifBlank { "Gasto rapido" },
                 )
 
                 ExpenseApi.service.createExpense("Bearer $token", request)
@@ -55,11 +61,33 @@ class QuickExpenseActivity : AppCompatActivity() {
                 Toast.makeText(
                     this@QuickExpenseActivity,
                     error.localizedMessage ?: "No se pudo registrar el gasto",
-                    Toast.LENGTH_LONG
+                    Toast.LENGTH_LONG,
                 ).show()
             } finally {
                 binding.saveButton.isEnabled = true
+                binding.logoutButton.isEnabled = true
             }
+        }
+    }
+
+    private fun signOut() {
+        binding.saveButton.isEnabled = false
+        binding.logoutButton.isEnabled = false
+        lifecycleScope.launch {
+            FirebaseAuth.getInstance().signOut()
+            SessionManager(this@QuickExpenseActivity).clear()
+            try {
+                CredentialManager.create(this@QuickExpenseActivity)
+                    .clearCredentialState(ClearCredentialStateRequest())
+            } catch (_: ClearCredentialException) {
+                // Ignore if no active credential state exists
+            }
+
+            val intent = Intent(this@QuickExpenseActivity, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            startActivity(intent)
+            finish()
         }
     }
 }

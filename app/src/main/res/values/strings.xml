@@ -3,4 +3,7 @@
     <string name="app_name">Gastos</string>
     <string name="widget_description">Acceso rapido para registrar un gasto</string>
     <string name="quick_expense">Registrar gasto</string>
+    <string name="or_divider">o</string>
+    <string name="continue_with_google">Continuar con Google</string>
+    <string name="sign_out">Cerrar sesion</string>
 </resources>
