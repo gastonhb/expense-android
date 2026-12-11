@@ -51,3 +51,14 @@ Cambia esa URL si el backend usa otro dominio.
 6. Arrastra el widget a la pantalla.
 
 Al tocarlo se abre el formulario rapido para registrar el gasto.
+
+## APK automático
+
+El proyecto incluye un workflow de GitHub Actions que compila un APK de
+debug en cada push a `main`, pull request y ejecución manual.
+
+Para descargarlo:
+
+1. Abre la pestaña **Actions** del repositorio.
+2. Selecciona una ejecución de **Android APK**.
+3. Baja a **Artifacts** y descarga `expense-android-debug`.
