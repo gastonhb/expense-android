@@ -34,6 +34,10 @@ jobs:
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             mkdir -p "$HOME/.android"
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64"
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          else
+            echo "WARNING: DEBUG_KEYSTORE_BASE64 is empty; Gradle will generate a temporary keystore"
           fi
 
       - name: Build debug APK
