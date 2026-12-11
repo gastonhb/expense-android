@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Expense" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#863BFF</item>
+    </style>
+
+    <style name="Theme.Expense.Dialog" parent="Theme.Material3.DayNight.Dialog">
+        <item name="windowNoTitle">false</item>
+    </style>
+</resources>

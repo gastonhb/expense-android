@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gastos</string>
+    <string name="widget_description">Acceso rapido para registrar un gasto</string>
+    <string name="quick_expense">Registrar gasto</string>
+</resources>
