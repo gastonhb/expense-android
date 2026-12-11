@@ -1,21 +1,27 @@
 package com.expense.android
 
-import android.content.Intent
 import android.os.Bundle
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.expense.android.databinding.ActivityQuickExpenseBinding
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 
 class QuickExpenseActivity : AppCompatActivity() {
     private lateinit var binding: ActivityQuickExpenseBinding
+
+    private var typesList = listOf<Type>()
+    private var subtypesList = listOf<Subtype>()
+    private var paymentMethodsList = listOf<PaymentMethod>()
+
+    private var selectedTypeId: String? = null
+    private var selectedSubtypeId: String? = null
+    private var selectedPaymentMethodId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,7 +30,74 @@ class QuickExpenseActivity : AppCompatActivity() {
 
         title = "Nuevo gasto"
         binding.saveButton.setOnClickListener { saveExpense() }
-        binding.logoutButton.setOnClickListener { signOut() }
+
+        setupDropdowns()
+        loadMetaData()
+    }
+
+    private fun setupDropdowns() {
+        binding.typeInput.setOnItemClickListener { _, _, position, _ ->
+            if (position in typesList.indices) {
+                val selectedType = typesList[position]
+                selectedTypeId = selectedType.id
+                selectedSubtypeId = null
+                binding.subtypeInput.setText("", false)
+                updateSubtypeAdapter(selectedType.id)
+            }
+        }
+
+        binding.subtypeInput.setOnItemClickListener { _, _, position, _ ->
+            val currentFiltered = subtypesList.filter { it.typeId == selectedTypeId }
+            if (position in currentFiltered.indices) {
+                selectedSubtypeId = currentFiltered[position].id
+            }
+        }
+
+        binding.paymentMethodInput.setOnItemClickListener { _, _, position, _ ->
+            if (position in paymentMethodsList.indices) {
+                selectedPaymentMethodId = paymentMethodsList[position].id
+            }
+        }
+    }
+
+    private fun updateSubtypeAdapter(typeId: String) {
+        val filtered = subtypesList.filter { it.typeId == typeId }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, filtered.map { it.name })
+        binding.subtypeInput.setAdapter(adapter)
+    }
+
+    private fun loadMetaData() {
+        lifecycleScope.launch {
+            try {
+                val user = FirebaseAuth.getInstance().currentUser
+                val token = user?.getIdToken(true)?.await()?.token
+                    ?: SessionManager(this@QuickExpenseActivity).idToken
+
+                if (token.isNullOrBlank()) return@launch
+
+                val authHeader = "Bearer $token"
+                val typesDeferred = async { ExpenseApi.service.getTypes(authHeader) }
+                val subtypesDeferred = async { ExpenseApi.service.getSubtypes(authHeader) }
+                val paymentMethodsDeferred = async { ExpenseApi.service.getPaymentMethods(authHeader) }
+
+                val typesRes = typesDeferred.await()
+                val subtypesRes = subtypesDeferred.await()
+                val pmRes = paymentMethodsDeferred.await()
+
+                typesList = typesRes.results
+                subtypesList = subtypesRes.results
+                paymentMethodsList = pmRes.results
+
+                val typeAdapter = ArrayAdapter(this@QuickExpenseActivity, android.R.layout.simple_dropdown_item_1line, typesList.map { it.name })
+                binding.typeInput.setAdapter(typeAdapter)
+
+                val pmAdapter = ArrayAdapter(this@QuickExpenseActivity, android.R.layout.simple_dropdown_item_1line, paymentMethodsList.map { it.name })
+                binding.paymentMethodInput.setAdapter(pmAdapter)
+
+            } catch (e: Exception) {
+                Toast.makeText(this@QuickExpenseActivity, "Error cargando categorias: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun saveExpense() {
@@ -37,7 +110,6 @@ class QuickExpenseActivity : AppCompatActivity() {
         }
 
         binding.saveButton.isEnabled = false
-        binding.logoutButton.isEnabled = false
         lifecycleScope.launch {
             try {
                 val user = FirebaseAuth.getInstance().currentUser
@@ -52,11 +124,23 @@ class QuickExpenseActivity : AppCompatActivity() {
                     date = LocalDate.now().toString(),
                     amount = amount,
                     description = description.ifBlank { "Gasto rapido" },
+                    typeId = selectedTypeId,
+                    subtypeId = selectedSubtypeId,
+                    paymentMethodId = selectedPaymentMethodId
                 )
 
                 ExpenseApi.service.createExpense("Bearer $token", request)
                 Toast.makeText(this@QuickExpenseActivity, "Gasto registrado", Toast.LENGTH_LONG).show()
-                finish()
+
+                // Clear form for next entry
+                binding.amountInput.setText("")
+                binding.descriptionInput.setText("")
+                binding.typeInput.setText("", false)
+                binding.subtypeInput.setText("", false)
+                binding.paymentMethodInput.setText("", false)
+                selectedTypeId = null
+                selectedSubtypeId = null
+                selectedPaymentMethodId = null
             } catch (error: Exception) {
                 Toast.makeText(
                     this@QuickExpenseActivity,
@@ -65,29 +149,7 @@ class QuickExpenseActivity : AppCompatActivity() {
                 ).show()
             } finally {
                 binding.saveButton.isEnabled = true
-                binding.logoutButton.isEnabled = true
             }
-        }
-    }
-
-    private fun signOut() {
-        binding.saveButton.isEnabled = false
-        binding.logoutButton.isEnabled = false
-        lifecycleScope.launch {
-            FirebaseAuth.getInstance().signOut()
-            SessionManager(this@QuickExpenseActivity).clear()
-            try {
-                CredentialManager.create(this@QuickExpenseActivity)
-                    .clearCredentialState(ClearCredentialStateRequest())
-            } catch (_: ClearCredentialException) {
-                // Ignore if no active credential state exists
-            }
-
-            val intent = Intent(this@QuickExpenseActivity, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
-            finish()
         }
     }
 }
